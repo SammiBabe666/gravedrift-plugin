@@ -1,0 +1,75 @@
+name: build
+on:
+  push:
+    branches: [main, 'test-*']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ startsWith(github.ref, 'refs/heads/test-') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Mac, os: macos-15 }
+          - { name: Windows, os: windows-latest }
+          - { name: Linux, os: ubuntu-22.04 }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Libraries (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev libxcomposite-dev libfreetype-dev libfontconfig1-dev xvfb
+      - name: Configure
+        run: cmake -S . -B build ${{ runner.os == 'Linux' && '-G Ninja -DCMAKE_BUILD_TYPE=Release' || runner.os == 'macOS' && '-G Xcode' || '' }}
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+      - name: Test the engine and the plugin
+        shell: bash
+        run: |
+          cd build
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a ctest -C Release --output-on-failure; else ctest -C Release --output-on-failure; fi
+      - name: Package
+        shell: bash
+        run: |
+          A=build/Gravedrift_artefacts/Release; O=out/GRAVEDRIFT; mkdir -p "$O"
+          if [ "$RUNNER_OS" = macOS ]; then
+            for f in "$A/AU/GRAVEDRIFT.component" "$A/VST3/GRAVEDRIFT.vst3" "$A/Standalone/GRAVEDRIFT.app"; do
+              codesign --force --deep --sign - "$f"; codesign --verify --deep --strict "$f"; cp -R "$f" "$O/"
+            done
+            lipo -info "$O/GRAVEDRIFT.vst3/Contents/MacOS/GRAVEDRIFT"
+            cp packaging/install_mac.sh "$O/"
+          elif [ "$RUNNER_OS" = Windows ]; then
+            cp -R "$A/VST3/GRAVEDRIFT.vst3" "$O/"; cp "$A/Standalone/GRAVEDRIFT.exe" "$O/"
+          else
+            cp -R "$A/VST3/GRAVEDRIFT.vst3" "$O/"; cp "$A/Standalone/GRAVEDRIFT" "$O/"
+          fi
+          cp LICENSE LICENSING.md README.md "$O/"
+          cd out && if [ "$RUNNER_OS" = Windows ]; then 7z a GRAVEDRIFT-Windows.zip GRAVEDRIFT > /dev/null; elif [ "$RUNNER_OS" = macOS ]; then ditto -c -k --keepParent GRAVEDRIFT GRAVEDRIFT-Mac.zip; else tar czf GRAVEDRIFT-Linux.tar.gz GRAVEDRIFT; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GRAVEDRIFT-${{ matrix.name }}
+          path: |
+            out/GRAVEDRIFT-*.zip
+            out/GRAVEDRIFT-*.tar.gz
+          if-no-files-found: error
+      - name: Apple's own check of the AU
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components && cp -R out/GRAVEDRIFT/GRAVEDRIFT.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          sleep 3; auval -v aumu Grvd Nola
+      - name: pluginval
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in macOS) Z=macOS;; Windows) Z=Windows;; *) Z=Linux;; esac
+          curl -fsSL -o pv.zip "https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_$Z.zip"
+          mkdir pv && cd pv && (unzip -q ../pv.zip || 7z x ../pv.zip > /dev/null) && cd ..
+          P="$PWD/out/GRAVEDRIFT/GRAVEDRIFT.vst3"
+          case "$RUNNER_OS" in
+            macOS) pv/pluginval.app/Contents/MacOS/pluginval --strictness-level 8 --validate-in-process --validate "$P";;
+            Windows) pv/pluginval.exe --strictness-level 8 --validate-in-process --validate "$(cygpath -w "$P")";;
+            *) xvfb-run -a pv/pluginval --strictness-level 8 --validate-in-process --validate "$P";;
+          esac
