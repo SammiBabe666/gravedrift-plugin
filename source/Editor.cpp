@@ -45,7 +45,11 @@ Editor::Editor (Processor& p) : AudioProcessorEditor (p), pr (p),
     setResizable (true, true);
     getConstrainer()->setFixedAspectRatio ((double) W / H);
     setResizeLimits (W / 4, H / 4, W, H);
-    setSize (W / 2, H / 2);
+    // open small enough that all of it is on the screen, whatever the screen: the corner makes it bigger
+    float s = 0.5f;
+    if (const auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+        s = juce::jlimit (0.25f, 0.5f, juce::jmin (0.72f * (float) d->userArea.getWidth() / W, 0.72f * (float) d->userArea.getHeight() / H));
+    setSize (juce::roundToInt (W * s), juce::roundToInt (H * s));
     timerCallback();
     startTimerHz (60);
 }
