@@ -15,12 +15,21 @@ namespace
     bool black (int k) { const int s = (k + 5) % 12; return s == 1 || s == 3 || s == 6 || s == 8 || s == 10; }   // key 0 is an F
 }
 
+// The letters lie as the keys do: A S D F .. the white ones from the left, the row above them the black ones between
+char Editor::letterOf (int k)
+{
+    static const char l[] = "AWSEDRFGYHUJKOLP;['";
+    return k >= 0 && k < (int) sizeof l - 1 ? l[k] : 0;
+}
+
 Editor::Editor (Processor& p) : AudioProcessorEditor (p), pr (p),
     face (juce::Typeface::createSystemTypefaceFor (BinaryData::InterSemiBoldsubset_otf, BinaryData::InterSemiBoldsubset_otfSize)),
     keys (*this),
     follow (*this, "On: your song sets the tempo and starts and stops the sequencer. Off: the synth keeps its own."),
-    channels (*this, "What MIDI plays: the voice picked on the screen, or channels 1 to 4 the four voices.")
+    channels (*this, "What MIDI plays: the voice picked on the screen, or channels 1 to 4 the four voices."),
+    typing (p.wrapperType == juce::AudioProcessor::wrapperType_Standalone)
 {
+    setWantsKeyboardFocus (typing);
     setOpaque (true);
     addAndMakeVisible (backdrop);
     addAndMakeVisible (keys);
@@ -36,7 +45,7 @@ Editor::Editor (Processor& p) : AudioProcessorEditor (p), pr (p),
     setResizable (true, true);
     getConstrainer()->setFixedAspectRatio ((double) W / H);
     setResizeLimits (W / 4, H / 4, W, H);
-    setSize (W * 2 / 5, H * 2 / 5);
+    setSize (W / 2, H / 2);
     timerCallback();
     startTimerHz (60);
 }
@@ -88,6 +97,9 @@ void Editor::resized()
 void Editor::timerCallback()
 {
     pr.idle();
+    if (typing && isShowing() && ! hasKeyboardFocus (true))         // the app listens to the keyboard from the start
+        if (auto* top = getTopLevelComponent(); top->getPeer() != nullptr && top->getPeer()->isFocused() && juce::Component::getCurrentlyModalComponent() == nullptr)
+            grabKeyboardFocus();
     juce::uint32 d, b, k;
     pr.with ([&] (Engine& e)
     {
@@ -115,9 +127,58 @@ void Editor::timerCallback()
     say (follow, pr.follow->get() ? "Follows the song" : "Own tempo", pr.follow->get());
     say (channels, pr.channels->getIndex() == 0 ? "MIDI: one voice" : "MIDI: four voices", pr.channels->getIndex() != 0);
 }
+void Editor::sendKeys()
+{
+    const juce::uint32 m = typed | (mouseKey < 0 ? 0u : 1u << mouseKey);
+    pr.with ([m] (Engine& e) { e.keys (m); });
+    lights.repaint (keys.getBounds().expanded (8));
+}
+bool Editor::keyStateChanged (bool)
+{
+    if (! typing) return false;
+    juce::uint32 k = 0, b = 0;
+    auto down = [] (int c) { return juce::KeyPress::isKeyCurrentlyDown (c); };
+    const auto mods = juce::ModifierKeys::currentModifiers;
+    if (! mods.isCommandDown() && ! mods.isCtrlDown() && ! mods.isAltDown())
+    {
+        for (int i = 0; i < Engine::numKeys; ++i)
+            if (const char c = letterOf (i); c != 0 && (down (c) || down (juce::CharacterFunctions::toLowerCase ((juce::juce_wchar) c)))) k |= 1u << i;
+        auto button = [&] (int c, int id) { if (down (c) || down (juce::CharacterFunctions::toLowerCase ((juce::juce_wchar) c))) b |= 1u << id; };
+        button (juce::KeyPress::spaceKey, Engine::PLAY);
+        button (juce::KeyPress::returnKey, Engine::REC);
+        button (juce::KeyPress::escapeKey, Engine::HOME);
+        button ('Z', Engine::OCTDN);
+        button ('X', Engine::OCTUP);
+    }
+    if (k != typed) { typed = k; sendKeys(); }
+    if (b != typedButtons) { typedButtons = b; sendButtons(); lights.repaint(); }
+    return k != 0 || b != 0;
+}
+bool Editor::keyPressed (const juce::KeyPress& p)
+{
+    if (! typing || p.getModifiers().isCommandDown() || p.getModifiers().isCtrlDown() || p.getModifiers().isAltDown()) return false;
+    const int c = p.getKeyCode();
+    if (c == juce::KeyPress::upKey || c == juce::KeyPress::downKey) { knobs[2]->move (c == juce::KeyPress::upKey ? -1.0f : 1.0f); return true; }
+    if (c >= '1' && c <= '4')
+    {
+        const int now = pr.with ([] (Engine& e) { return e.voice(); });
+        if (c - '1' != now) knobs[3]->move ((float) (c - '1' - now));
+        return true;
+    }
+    if (c == juce::KeyPress::spaceKey || c == juce::KeyPress::returnKey || c == juce::KeyPress::escapeKey) return true;
+    const auto u = (char) juce::CharacterFunctions::toUpperCase ((juce::juce_wchar) c);
+    if (u == 'Z' || u == 'X') return true;
+    for (int i = 0; i < Engine::numKeys; ++i) if (letterOf (i) != 0 && letterOf (i) == u) return true;
+    return false;
+}
+void Editor::focusLost (FocusChangeType)
+{
+    if (typed != 0) { typed = 0; sendKeys(); }
+    if (typedButtons != 0) { typedButtons = 0; sendButtons(); lights.repaint(); }
+}
 void Editor::sendButtons()
 {
-    juce::uint32 m = 0;
+    juce::uint32 m = typedButtons;
     for (auto* p : pads) if (p->down || p->latched) m |= 1u << p->button;
     pr.with ([m] (Engine& e) { e.buttons (m); });
 }
@@ -153,7 +214,7 @@ void Editor::Lights::paint (juce::Graphics& g)
         juce::Graphics::ScopedSaveState s (g);
         juce::Path p; p.addRoundedRectangle (scr.translated (70, 0).withX (631), 10.0f);
         g.reduceClipRegion (p);
-        g.setImageResamplingQuality (juce::Graphics::mediumResamplingQuality);
+        g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
         g.drawImage (ed.screen, scr.withX (631));
     }
     for (int i = 0; i < 8; ++i)
@@ -172,7 +233,7 @@ void Editor::Lights::paint (juce::Graphics& g)
     {
         const auto r = Editor::keyAt (k);
         if (! clip.intersects (r)) continue;
-        const bool on = (ed.litKeys >> k) & 1u, press = ed.mouseKey == k;
+        const bool on = (ed.litKeys >> k) & 1u, press = ed.mouseKey == k || ((ed.typed >> k) & 1u);
         const float half = black (k) && k != 25 ? 28.0f : 51.0f;
         const juce::Rectangle<float> l (r.getCentreX() - 3.6f, (black (k) && k != 25 ? py (603) - (float) k * 0.35f : r.getCentreY()) - half, 7.2f, half * 2);
         if (press) { g.setColour (juce::Colours::black.withAlpha (0.18f)); g.fillRoundedRectangle (r.reduced (4), 42.0f); }
@@ -180,6 +241,12 @@ void Editor::Lights::paint (juce::Graphics& g)
         if (on || press) glow (l, c);
         g.setColour (on || press ? c.brighter (0.15f) : slit);
         g.fillRoundedRectangle (l, 3.6f);
+        if (ed.typing && Editor::letterOf (k) != 0)
+        {
+            g.setColour (on || press ? c.brighter (0.2f) : quiet);
+            g.setFont (ed.font (25.0f));
+            g.drawText (juce::String::charToString ((juce::juce_wchar) Editor::letterOf (k)), juce::Rectangle<float> (60, 28).withCentre ({ r.getCentreX(), r.getBottom() - (black (k) ? 36.0f : 26.0f) }), juce::Justification::centred, false);
+        }
     }
     g.setFont (ed.font (32.0f));
     for (int i = 0; i < Engine::numButtons; ++i)
@@ -187,7 +254,7 @@ void Editor::Lights::paint (juce::Graphics& g)
         const auto c = Editor::padAt (i);
         const juce::Rectangle<float> r = juce::Rectangle<float> (130, 60).withCentre (c);
         if (! clip.intersects (r)) continue;
-        const bool on = ((ed.litButtons >> i) & 1u) || (i == Engine::PLAY && (ed.litButtons >> 14 & 1u)), held = ed.pads[i]->down || ed.pads[i]->latched;
+        const bool on = ((ed.litButtons >> i) & 1u) || (i == Engine::PLAY && (ed.litButtons >> 14 & 1u)), held = ed.pads[i]->down || ed.pads[i]->latched || ((ed.typedButtons >> i) & 1u);
         const bool red = i == Engine::PLAY || i == Engine::REC;
         if (held) { g.setColour (juce::Colours::black.withAlpha (0.22f)); g.fillRoundedRectangle (juce::Rectangle<float> (i >= Engine::OCTDN ? 108.0f : 88.0f, i >= Engine::OCTDN ? 56.0f : 88.0f).withCentre (c), 8.0f); }
         if (on || held)
@@ -265,14 +332,12 @@ void Editor::Keys::at (const juce::MouseEvent& e)
     for (int i = 0; i < Engine::numKeys; ++i) if (Editor::keyAt (i).contains (p)) k = i;
     if (k == ed.mouseKey) return;
     ed.mouseKey = k;
-    ed.pr.with ([k] (Engine& en) { en.keys (k < 0 ? 0u : 1u << k); });
-    ed.lights.repaint (getBounds());
+    ed.sendKeys();
 }
 void Editor::Keys::mouseUp (const juce::MouseEvent&)
 {
     ed.mouseKey = -1;
-    ed.pr.with ([] (Engine& e) { e.keys (0); });
-    ed.lights.repaint (getBounds());
+    ed.sendKeys();
 }
 
 void Editor::Word::paint (juce::Graphics& g)

@@ -21,7 +21,13 @@ sample for sample.
 
 ## Playing it
 
-- **The panel works like the synth.** Drag a knob up or down, or use the mouse wheel. Hold HOME for the menu. Right-click a button to keep it held.
+You need nothing but a computer.
+
+- **With a mouse:** click the keys and buttons, and drag the knobs up or down, or use the wheel. Hold HOME for the menu. Right-click a button to keep it held.
+- **With the computer's keyboard, in the app:** the letters are on the keys. **Z** and **X** move lower and higher, **space** plays and stops, **1 to 4** pick
+  the voice, **up** and **down** change its sound, **Return** is REC, and **Esc** is HOME. In Logic and GarageBand, use their own Musical Typing.
+- **With a MIDI keyboard or a sequencer:** plug it in and play.
+
 - **MIDI: one voice.** Whatever you play goes to the voice picked on the screen. Click it for **four voices**: channels 1 to 4 play voices 1 to 4.
 - **Follows the song.** Your song sets the tempo and starts and stops the sequencer. Click it for its own tempo.
 - **Patterns.** MIDI program changes 0 to 63 load patterns A01 to D16 (channel 9, HOME menu › MIDI › PATTERN CH), where your software passes them on.

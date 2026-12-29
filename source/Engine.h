@@ -3,6 +3,7 @@
 // One simulated FM-1 running GRAVEDRIFT. All of its state is in this object: any number of them live side by side.
 // Not thread safe: the owner keeps the audio and everything else apart (Processor's lock).
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 

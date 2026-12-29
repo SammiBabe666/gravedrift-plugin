@@ -12,6 +12,10 @@ public:
     ~Editor() override;
     void paint (juce::Graphics&) override;
     void resized() override;
+    bool keyPressed (const juce::KeyPress&) override;
+    bool keyStateChanged (bool) override;
+    void focusLost (FocusChangeType) override;
+    static char letterOf (int key);                     // the computer key that plays it (the app), 0 none
 
     static constexpr int W = 2140, H = 1434;
 
@@ -85,5 +89,8 @@ private:
     juce::Image screen { juce::Image::RGB, 720, 720, true };
     juce::uint32 draws = 0xFFFFFFFFu, litButtons = 0, litKeys = 0;
     int mouseKey = -1;
+    const bool typing;                                  // the app: the computer's keyboard plays. In a host it is the host's
+    juce::uint32 typed = 0, typedButtons = 0;
+    void sendKeys();
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Editor)
 };
