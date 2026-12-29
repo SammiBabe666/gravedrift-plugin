@@ -18,6 +18,7 @@ jobs:
       matrix:
         include:
           - { name: Mac, os: macos-15 }
+          - { name: Mac-Intel, os: macos-15-intel }
           - { name: Windows, os: windows-latest }
           - { name: Linux, os: ubuntu-22.04 }
     steps:
