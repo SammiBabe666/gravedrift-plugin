@@ -78,6 +78,25 @@ int main (int argc, char** argv)
         const auto t = juce::Time::getMillisecondCounterHiRes(); juce::Image im; for (int i = 0; i < 10; ++i) im = e->createComponentSnapshot (e->getLocalBounds(), true, 2.0f);
         std::printf ("  a whole redraw: %.1f ms\n", (juce::Time::getMillisecondCounterHiRes() - t) / 10);
         check ("the window draws", im.isValid() && im.getWidth() == 2140);
+        // a window refreshes only the parts it is told have changed: after anything it must look as if drawn anew
+        e->setVisible (true); e->setBufferedToImage (true); auto& ed = dynamic_cast<Editor&> (*e); int stale = 0;
+        auto same = [&]
+        {
+            ed.timerCallback();
+            juce::Image a (juce::Image::RGB, 1070, 717, true, juce::SoftwareImageType()), b (juce::Image::RGB, 1070, 717, true, juce::SoftwareImageType());
+            { juce::Graphics g (a); ed.getCachedComponentImage()->paint (g); } { juce::Graphics g (b); ed.paintEntireComponent (g, true); }
+            juce::Image::BitmapData x (a, juce::Image::BitmapData::readOnly), y (b, juce::Image::BitmapData::readOnly); int n = 0;
+            for (int j = 0; j < 717; ++j) for (int i = 0; i < 1070; ++i) { const auto c = x.getPixelColour (i, j), d = y.getPixelColour (i, j); n += std::abs (c.getRed() - d.getRed()) + std::abs (c.getGreen() - d.getGreen()) + std::abs (c.getBlue() - d.getBlue()) > 24; }
+            stale = juce::jmax (stale, n);
+        };
+        auto ms = [&] (int t) { p.with ([t] (Engine& g) { float l[1024], r[1024]; for (int n = t * 44; n > 0; n -= 1024) g.render (l, r, juce::jmin (n, 1024)); }); };
+        same();
+        for (int k = 0; k < Engine::numKeys; ++k) { p.with ([k] (Engine& g) { g.keys (1u << k); }); ms (70); same(); }
+        p.with ([] (Engine& g) { g.keys (0); });
+        for (int b = 0; b < Engine::numButtons; ++b) { p.with ([b] (Engine& g) { g.buttons (1u << b); }); ms (60); same(); p.with ([] (Engine& g) { g.buttons (0); }); ms (150); same(); }
+        p.level->setValueNotifyingHost (0.2f); same();
+        std::printf ("  the most out of date after any key, button or knob: %d pixels\n", stale);
+        check ("what changes is refreshed, all of it: the wave, the lights, the knobs", stale == 0);
         if (argc > 1) { juce::File f (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1])); f.deleteFile(); juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (im, o); }
     }
     std::puts (bad ? "PLUGIN TEST FAILED" : "plugin tests passed");

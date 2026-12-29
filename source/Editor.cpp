@@ -122,7 +122,7 @@ void Editor::timerCallback()
             for (int i = 1; i < 3; ++i) std::memcpy (to.getLinePointer (y * 3 + i), to.getLinePointer (y * 3), (size_t) to.lineStride);
         }
     });
-    if (d != draws) { draws = d; lights.repaint (place (761, 341, 420, 420)); }
+    if (d != draws) { draws = d; lights.repaint (place (831, 511, 408, 408)); }
     if (b != litButtons) { litButtons = b; lights.repaint (place (1548, 646, 860, 320)); lights.repaint (place (350, 752, 340, 130)); }
     if (k != litKeys) { litKeys = k; lights.repaint (keys.getBounds().expanded (8)); }
     knobs[0]->angle = -140.0f + 280.0f * pr.level->get();

@@ -15,6 +15,7 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
     bool keyStateChanged (bool) override;
     void focusLost (FocusChangeType) override;
+    void timerCallback() override;                      // follows the synth: refreshes what has changed
     static char letterOf (int key);                     // the computer key that plays it (the app), 0 none
 
     static constexpr int W = 2140, H = 1434;
@@ -68,7 +69,6 @@ private:
         Editor& ed; juce::String text; bool on = false; std::function<void()> onClick;
     };
 
-    void timerCallback() override;
     void sendButtons();
     juce::Font font (float size) const;
     juce::Rectangle<int> place (float cx, float cy, float w, float h) const;    // centre and size in the picture -> here
